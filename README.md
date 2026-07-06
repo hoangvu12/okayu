@@ -56,6 +56,16 @@ Set `OKAYU_AUTH_TYPE` in `.env`:
 
 See `.env.example`.
 
+## Jimaku search (optional)
+
+Set `OKAYU_JIMAKU_API_KEY` (from [jimaku.cc](https://jimaku.cc), account required)
+and a **Jimaku** tab appears next to Upload. Search the catalogue by name
+(English, romaji, or Japanese), pick a title, and pull its `.srt`/`.ass` files
+straight into the queue — no manual download/upload round-trip. The key stays
+server-side; the browser only talks to our own `/api/jimaku/*` proxy routes
+(which also fetch the public download URLs to sidestep cross-origin requests).
+Independent of the provider — works with any `OKAYU_AUTH_TYPE`.
+
 ## Run
 
 ```bash
@@ -81,6 +91,7 @@ Secrets are **not** in the repo — set them once on the Worker (they land in
 wrangler secret put OKAYU_REFRESH_TOKEN --name okayu
 wrangler secret put OKAYU_ANTIGRAVITY_CLIENT_ID --name okayu
 wrangler secret put OKAYU_ANTIGRAVITY_CLIENT_SECRET --name okayu
+wrangler secret put OKAYU_JIMAKU_API_KEY --name okayu   # optional: jimaku search
 ```
 
 Note: the free-Gemini path runs on *your* refresh token, so a public deployment

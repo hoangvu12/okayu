@@ -6,9 +6,14 @@ import viteTsConfigPaths from "vite-tsconfig-paths";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 
+// Ports default to 3000 / 42069 but can be overridden via env so the dev server
+// can coexist with another TanStack project already holding those ports.
+const DEV_PORT = Number(process.env.PORT) || 3000;
+const DEVTOOLS_BUS_PORT = Number(process.env.TSD_BUS_PORT) || 42069;
+
 export default defineConfig({
   server: {
-    port: 3000,
+    port: DEV_PORT,
   },
   ssr: {
     noExternal: ["clsx", "tailwind-merge", "class-variance-authority"],
@@ -22,6 +27,6 @@ export default defineConfig({
     tanstackStart(),
     nitro(),
     viteReact(),
-    devtools(),
+    devtools({ eventBusConfig: { port: DEVTOOLS_BUS_PORT } }),
   ],
 });

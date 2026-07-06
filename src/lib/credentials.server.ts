@@ -22,6 +22,7 @@ import type { AuthType } from "./ai.server";
  *   OKAYU_ANTIGRAVITY_CLIENT_SECRET  ...and its client secret
  *   OKAYU_OPENAI_BASE_URL          OpenAI-compatible base URL
  *   OKAYU_OPENAI_API_KEY           OpenAI-compatible key (optional for local servers)
+ *   OKAYU_JIMAKU_API_KEY           jimaku.cc API key (optional; enables in-app search)
  */
 
 export interface Credentials {
@@ -30,6 +31,8 @@ export interface Credentials {
   apiKey?: string;
   refreshToken?: string;
   baseURL?: string;
+  /** Optional jimaku.cc API key — enables in-app subtitle search (any provider). */
+  jimakuApiKey?: string;
 }
 
 export interface CredentialsStatus {
@@ -38,6 +41,8 @@ export interface CredentialsStatus {
   baseURL?: string;
   hasApiKey: boolean;
   hasRefreshToken: boolean;
+  /** Whether jimaku.cc search is available (a key is configured server-side). */
+  hasJimaku: boolean;
 }
 
 const ENV_PATH = path.join(process.cwd(), ".env");
@@ -84,10 +89,25 @@ export async function loadCredentials(): Promise<Credentials> {
     apiKey: get("OKAYU_GEMINI_API_KEY"),
     refreshToken: get("OKAYU_REFRESH_TOKEN"),
     baseURL: get("OKAYU_OPENAI_BASE_URL"),
+    jimakuApiKey: get("OKAYU_JIMAKU_API_KEY"),
     ...(authType === "openai-compatible"
       ? { apiKey: get("OKAYU_OPENAI_API_KEY") }
       : {}),
   };
+}
+
+/**
+ * The jimaku.cc API key, or throws a user-facing error if it isn't configured.
+ * Read via the same process.env-then-file path so it works both in local dev
+ * (`.env`) and on Workers (a bound secret exposed through process.env).
+ */
+export async function getJimakuApiKey(): Promise<string> {
+  const file = await readEnvFile();
+  const key = process.env.OKAYU_JIMAKU_API_KEY ?? file.OKAYU_JIMAKU_API_KEY;
+  if (!key) {
+    throw new Error("jimaku search is not configured (set OKAYU_JIMAKU_API_KEY).");
+  }
+  return key;
 }
 
 /**
@@ -119,6 +139,7 @@ export function toStatus(c: Credentials): CredentialsStatus {
     baseURL: c.baseURL,
     hasApiKey: Boolean(c.apiKey),
     hasRefreshToken: Boolean(c.refreshToken),
+    hasJimaku: Boolean(c.jimakuApiKey),
   };
 }
 
