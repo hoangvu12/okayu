@@ -1,0 +1,167 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { AuthType } from "./ai.server";
+
+/**
+ * Server-side credentials, sourced from `.env`. All secrets — the Antigravity
+ * refresh token, the Gemini API key, the OpenAI-compatible key — live in the
+ * env file on the server and NEVER travel to the browser. The client only sees
+ * non-secret status (which provider is configured, whether a credential is
+ * present, the model id).
+ *
+ * We read the `.env` file directly (server-only) so this works regardless of
+ * how the framework loads env vars; process.env still takes precedence, so real
+ * environment variables override the file in production.
+ *
+ * Recognized keys:
+ *   OKAYU_AUTH_TYPE                 antigravity | api-key | openai-compatible
+ *   OKAYU_MODEL_ID                 e.g. gemini-3.1-pro-low
+ *   OKAYU_GEMINI_API_KEY           Google Gemini API key
+ *   OKAYU_REFRESH_TOKEN            Antigravity OAuth refresh token (paste it in)
+ *   OKAYU_ANTIGRAVITY_CLIENT_ID    Antigravity installed-app OAuth client id
+ *   OKAYU_ANTIGRAVITY_CLIENT_SECRET  ...and its client secret
+ *   OKAYU_OPENAI_BASE_URL          OpenAI-compatible base URL
+ *   OKAYU_OPENAI_API_KEY           OpenAI-compatible key (optional for local servers)
+ */
+
+export interface Credentials {
+  authType: AuthType;
+  modelId: string;
+  apiKey?: string;
+  refreshToken?: string;
+  baseURL?: string;
+}
+
+export interface CredentialsStatus {
+  authType: AuthType;
+  modelId: string;
+  baseURL?: string;
+  hasApiKey: boolean;
+  hasRefreshToken: boolean;
+}
+
+const ENV_PATH = path.join(process.cwd(), ".env");
+
+function parseEnv(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    // Strip surrounding quotes.
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    out[key] = val;
+  }
+  return out;
+}
+
+async function readEnvFile(): Promise<Record<string, string>> {
+  try {
+    return parseEnv(await fs.readFile(ENV_PATH, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+export async function loadCredentials(): Promise<Credentials> {
+  const file = await readEnvFile();
+  const get = (k: string) => process.env[k] ?? file[k] ?? undefined;
+
+  const authType = (get("OKAYU_AUTH_TYPE") ?? "antigravity") as AuthType;
+  const modelId = get("OKAYU_MODEL_ID") ?? "gemini-3.1-pro-low";
+
+  return {
+    authType,
+    modelId,
+    apiKey: get("OKAYU_GEMINI_API_KEY"),
+    refreshToken: get("OKAYU_REFRESH_TOKEN"),
+    baseURL: get("OKAYU_OPENAI_BASE_URL"),
+    ...(authType === "openai-compatible"
+      ? { apiKey: get("OKAYU_OPENAI_API_KEY") }
+      : {}),
+  };
+}
+
+/**
+ * Upserts a key in `.env` and mirrors it into process.env so it takes effect
+ * immediately without a restart. Used by the status route to persist the active
+ * provider and model id chosen in the UI.
+ */
+export async function persistEnv(key: string, value: string): Promise<void> {
+  let text = "";
+  try {
+    text = await fs.readFile(ENV_PATH, "utf8");
+  } catch {
+    text = "";
+  }
+  const line = `${key}=${value}`;
+  const re = new RegExp(`^${key}=.*$`, "m");
+  if (re.test(text)) {
+    text = text.replace(re, line);
+  } else {
+    text = text.trimEnd() + (text.trim() ? "\n" : "") + line + "\n";
+  }
+  await fs.writeFile(ENV_PATH, text, "utf8");
+  process.env[key] = value;
+}
+
+/**
+ * The Antigravity installed-app OAuth client (id + secret). Not a per-user
+ * secret — it's the desktop app's own client, required so refresh tokens minted
+ * for Antigravity validate. Kept in `.env` (not source) so the public repo
+ * carries no credentials; read via the same process.env-then-file path.
+ */
+export async function getAntigravityClient(): Promise<{
+  clientId: string;
+  clientSecret: string;
+}> {
+  const file = await readEnvFile();
+  const get = (k: string) => process.env[k] ?? file[k] ?? undefined;
+  const clientId = get("OKAYU_ANTIGRAVITY_CLIENT_ID");
+  const clientSecret = get("OKAYU_ANTIGRAVITY_CLIENT_SECRET");
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "Antigravity needs OKAYU_ANTIGRAVITY_CLIENT_ID and OKAYU_ANTIGRAVITY_CLIENT_SECRET in .env.",
+    );
+  }
+  return { clientId, clientSecret };
+}
+
+export function toStatus(c: Credentials): CredentialsStatus {
+  return {
+    authType: c.authType,
+    modelId: c.modelId,
+    baseURL: c.baseURL,
+    hasApiKey: Boolean(c.apiKey),
+    hasRefreshToken: Boolean(c.refreshToken),
+  };
+}
+
+/**
+ * Returns the credential string the active auth type needs, or throws a
+ * user-facing error if it isn't configured yet.
+ */
+export function requireCredential(c: Credentials): string {
+  if (c.authType === "antigravity") {
+    if (!c.refreshToken)
+      throw new Error("Set OKAYU_REFRESH_TOKEN in .env.");
+    return c.refreshToken;
+  }
+  if (c.authType === "openai-compatible") {
+    if (!c.baseURL)
+      throw new Error(
+        "OpenAI-compatible provider needs OKAYU_OPENAI_BASE_URL in .env.",
+      );
+    return c.apiKey ?? "";
+  }
+  if (!c.apiKey) throw new Error("Set OKAYU_GEMINI_API_KEY in .env.");
+  return c.apiKey;
+}

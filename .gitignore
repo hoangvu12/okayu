@@ -1,0 +1,12 @@
+node_modules
+.output
+.nitro
+.tanstack
+dist
+src/routeTree.gen.ts
+.env
+.data
+*.log
+
+# Local test corpus & generated outputs (third-party subtitles — not for the repo)
+_demo/
