@@ -21,7 +21,7 @@ import {
   ArrowRight,
   Trash2,
 } from "lucide-react";
-import { LANGUAGES, langName } from "../lib/languages";
+import { LANGUAGES, langName, isLatinScript } from "../lib/languages";
 import { translateSubtitle, buildGlossary } from "../lib/translate-client";
 import {
   searchJimaku,
@@ -90,6 +90,7 @@ function Home() {
   const [sourceLang, setSourceLang] = useState("auto");
   const [targetLang, setTargetLang] = useState("en");
   const [bilingual, setBilingual] = useState<BilingualMode>("none");
+  const [assFont, setAssFont] = useState("Arial");
   const [quality, setQuality] = useState<Quality>("fast");
   const [glossary, setGlossary] = useState("");
   const [glossaryOpen, setGlossaryOpen] = useState(false);
@@ -140,7 +141,8 @@ function Home() {
   function addRemoteFile(name: string, content: string): boolean {
     let added = false;
     setFiles((prev) => {
-      if (prev.some((f) => f.name === name && f.content === content)) return prev;
+      if (prev.some((f) => f.name === name && f.content === content))
+        return prev;
       added = true;
       return [
         ...prev,
@@ -195,12 +197,18 @@ function Home() {
     const lang = targetLang;
     update(f.id, { status: "translating", progress: 0, error: undefined });
     try {
+      // Only remap fonts for ASS/SSA into a Latin-script language; that's the
+      // case where the original CJK styling fonts can't draw the translation.
+      const isAss = /\.(ass|ssa)$/i.test(f.name);
+      const fontFix =
+        isAss && isLatinScript(lang) ? assFont.trim() || "Arial" : undefined;
       const result = await translateSubtitle(f.name, f.content, {
         sourceLang,
         targetLang: langName(lang),
         bilingual,
         glossary: glossary.trim() || undefined,
         modelId: modelOverride,
+        assFont: fontFix,
         onProgress: (done, total) =>
           update(f.id, { progress: total ? done / total : 1 }),
       });
@@ -291,11 +299,7 @@ function Home() {
       {/* Translation setup: the two languages are the headline decision. */}
       <section className="mb-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <SelectField
-            label="From"
-            value={sourceLang}
-            onChange={setSourceLang}
-          >
+          <SelectField label="From" value={sourceLang} onChange={setSourceLang}>
             <option value="auto">Auto-detect</option>
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.name}>
@@ -351,6 +355,42 @@ function Home() {
               </span>
             </div>
           )}
+
+          {/* Font remap: JP anime .ass ships CJK styling fonts that can't draw
+              Vietnamese/Latin diacritics, so text renders as tofu. Only relevant
+              when an .ass/.ssa is queued and the target is Latin-script. */}
+          {files.some((f) => /\.(ass|ssa)$/i.test(f.name)) &&
+            isLatinScript(targetLang) && (
+              <label className="flex items-center gap-2 text-xs">
+                <span className="font-medium uppercase tracking-wide text-muted-foreground">
+                  .ass font
+                </span>
+                <input
+                  value={assFont}
+                  onChange={(e) => setAssFont(e.target.value)}
+                  list="okayu-ass-fonts"
+                  spellCheck={false}
+                  placeholder="Arial"
+                  className="okayu-input !w-36 !py-1.5 !pl-3 !pr-2 !text-xs"
+                />
+                <datalist id="okayu-ass-fonts">
+                  {[
+                    "Arial",
+                    "Noto Sans",
+                    "Roboto",
+                    "Segoe UI",
+                    "Tahoma",
+                    "Times New Roman",
+                    "DejaVu Sans",
+                  ].map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
+                <span className="hidden text-muted-foreground sm:inline">
+                  swaps CJK fonts so diacritics render
+                </span>
+              </label>
+            )}
         </div>
       </section>
 
@@ -484,8 +524,8 @@ function Home() {
             <div className="mt-3 pl-6">
               <div className="flex items-start justify-between gap-3">
                 <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Pin character names and pronouns so they stay consistent across
-                  every file. Review and edit before translating.
+                  Pin character names and pronouns so they stay consistent
+                  across every file. Review and edit before translating.
                 </p>
                 <button
                   onClick={buildGlossaryFromFiles}
@@ -657,7 +697,11 @@ function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  options: { value: T; label: string; icon?: React.ComponentType<{ className?: string }> }[];
+  options: {
+    value: T;
+    label: string;
+    icon?: React.ComponentType<{ className?: string }>;
+  }[];
   size?: "sm" | "md";
 }) {
   return (
@@ -720,7 +764,10 @@ function QueueItem({
             />
           </div>
         ) : f.status === "error" ? (
-          <p className="mt-0.5 truncate text-xs text-destructive" title={f.error}>
+          <p
+            className="mt-0.5 truncate text-xs text-destructive"
+            title={f.error}
+          >
             {f.error}
           </p>
         ) : (
@@ -737,9 +784,7 @@ function QueueItem({
                 )}
               </>
             ) : (
-              <span>
-                {f.origin === "jimaku" ? "from jimaku" : "ready"}
-              </span>
+              <span>{f.origin === "jimaku" ? "from jimaku" : "ready"}</span>
             )}
           </p>
         )}
@@ -760,9 +805,13 @@ function QueueItem({
           <IconButton
             onClick={onRetranslate}
             disabled={running}
-            title={stale ? `Retranslate to ${langName(targetLang)}` : "Retranslate"}
+            title={
+              stale ? `Retranslate to ${langName(targetLang)}` : "Retranslate"
+            }
             className={cn(
-              stale ? "text-primary hover:text-primary" : "hover:text-foreground",
+              stale
+                ? "text-primary hover:text-primary"
+                : "hover:text-foreground",
             )}
           >
             <RotateCcw className="size-4" />
@@ -928,7 +977,9 @@ function JimakuPanel({
   const [addedUrls, setAddedUrls] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [team, setTeam] = useState<string | null>(null);
-  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
+  const [bulk, setBulk] = useState<{ done: number; total: number } | null>(
+    null,
+  );
 
   async function runSearch(e?: React.FormEvent) {
     e?.preventDefault();
@@ -1033,8 +1084,9 @@ function JimakuPanel({
   const teams = [...teamCounts.entries()].sort(
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
   );
-  const shownFiles =
-    team ? allFiles.filter((f) => detectTeam(f.name) === team) : allFiles;
+  const shownFiles = team
+    ? allFiles.filter((f) => detectTeam(f.name) === team)
+    : allFiles;
   const groups = groupByEpisode(shownFiles, fallbackSeason);
   // One supported, not-yet-added file per episode for the selected team.
   const teamPicks: JimakuFile[] = team

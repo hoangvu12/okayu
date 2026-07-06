@@ -30,3 +30,25 @@ export const LANGUAGES: Language[] = [
 export function langName(code: string): string {
   return LANGUAGES.find((l) => l.code === code)?.name ?? code;
 }
+
+// Target languages written in Latin script. For these, a JP anime .ass needs
+// its CJK styling fonts swapped for a font that covers Latin/Vietnamese glyphs,
+// otherwise diacritics render as tofu. CJK/Cyrillic/etc. targets keep their
+// original styling (their own fonts, or a different fix, would be needed).
+const LATIN_SCRIPT = new Set([
+  "en",
+  "vi",
+  "es",
+  "fr",
+  "de",
+  "pt",
+  "it",
+  "id",
+  "pl",
+  "nl",
+  "tr",
+]);
+
+export function isLatinScript(code: string): boolean {
+  return LATIN_SCRIPT.has(code);
+}

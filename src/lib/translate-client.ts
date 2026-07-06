@@ -19,6 +19,12 @@ export interface TranslateOptions {
   glossary?: string;
   /** Optional per-request model override (else the server-configured model). */
   modelId?: string;
+  /**
+   * ASS/SSA only: remap styling fonts to this font so a Latin-script (e.g.
+   * Vietnamese) translation of a JP anime file renders instead of tofu. Leave
+   * undefined to keep original styling. See RebuildOptions.assFont.
+   */
+  assFont?: string;
   chunkSize?: number; // cues per request
   concurrency?: number; // parallel requests
   retries?: number;
@@ -57,7 +63,9 @@ export async function buildGlossary(
     signal,
   });
   if (!res.ok) {
-    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    const { error } = (await res.json().catch(() => ({}))) as {
+      error?: string;
+    };
     throw new Error(error || `Glossary build failed (${res.status})`);
   }
   const data = (await res.json()) as { glossary: string };
@@ -86,7 +94,14 @@ async function translateChunk(
       const res = await fetch("/api/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lines, sourceLang, targetLang, context, glossary, modelId }),
+        body: JSON.stringify({
+          lines,
+          sourceLang,
+          targetLang,
+          context,
+          glossary,
+          modelId,
+        }),
         signal,
       });
       if (!res.ok) {
@@ -121,6 +136,7 @@ export async function translateSubtitle(
     bilingual,
     glossary,
     modelId,
+    assFont,
     chunkSize = 20,
     concurrency = 5,
     retries = 2,
@@ -130,7 +146,11 @@ export async function translateSubtitle(
 
   const total = doc.cues.length;
   if (total === 0) {
-    return { format: doc.format, output: doc.rebuild([], { bilingual }), cueCount: 0 };
+    return {
+      format: doc.format,
+      output: doc.rebuild([], { bilingual, assFont }),
+      cueCount: 0,
+    };
   }
 
   // Split cue indices into contiguous chunks.
@@ -174,7 +194,7 @@ export async function translateSubtitle(
 
   return {
     format: doc.format,
-    output: doc.rebuild(translations, { bilingual }),
+    output: doc.rebuild(translations, { bilingual, assFont }),
     cueCount: total,
   };
 }
