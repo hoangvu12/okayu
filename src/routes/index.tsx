@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   Download,
@@ -56,7 +56,6 @@ const QUALITY_HINT: Record<Quality, string> = {
 };
 
 function Home() {
-  const qc = useQueryClient();
   const { data: status } = useQuery<StatusResponse>({
     queryKey: ["status"],
     queryFn: async () => (await fetch("/api/status")).json(),
@@ -198,10 +197,7 @@ function Home() {
       </header>
 
       {(settingsOpen || !configured) && status && (
-        <SettingsPanel
-          status={status}
-          onChanged={() => qc.invalidateQueries({ queryKey: ["status"] })}
-        />
+        <SettingsPanel status={status} />
       )}
 
       {/* Controls */}
@@ -504,22 +500,7 @@ function StatusBadge({ f }: { f: SubFile }) {
   return null;
 }
 
-function SettingsPanel({
-  status,
-  onChanged,
-}: {
-  status: StatusResponse;
-  onChanged: () => void;
-}) {
-  async function setModel(modelId: string) {
-    await fetch("/api/status", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modelId }),
-    });
-    onChanged();
-  }
-
+function SettingsPanel({ status }: { status: StatusResponse }) {
   return (
     <div className="mb-6 rounded-xl border border-border bg-card p-4">
       <h2 className="mb-3 text-sm font-semibold">
@@ -534,26 +515,15 @@ function SettingsPanel({
       )}
 
       {status.authType === "antigravity" && status.hasRefreshToken && (
-        <div className="space-y-2 text-sm">
-          <p className="text-green-500">✓ Refresh token set — free Gemini ready.</p>
-          {status.models.length > 0 && (
-            <label className="block">
-              <span className="mb-1 block text-xs text-muted-foreground">
-                Model
-              </span>
-              <select
-                value={status.modelId}
-                onChange={(e) => setModel(e.target.value)}
-                className="select"
-              >
-                {status.models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+        <div className="space-y-1 text-sm">
+          <p className="text-green-500">
+            ✓ Refresh token set — free Gemini ready.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Default model <code>{status.modelId}</code> (set{" "}
+            <code>OKAYU_MODEL_ID</code> in <code>.env</code>). Use the Fast/Best
+            toggle to switch per translation.
+          </p>
         </div>
       )}
 

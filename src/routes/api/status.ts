@@ -1,16 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  loadCredentials,
-  persistEnv,
-  toStatus,
-} from "../../lib/credentials.server";
+import { loadCredentials, toStatus } from "../../lib/credentials.server";
 import { fetchAntigravityModels } from "../../lib/antigravity.server";
-import type { AuthType } from "../../lib/ai.server";
 
 /**
  * Non-secret configuration status for the UI. Never returns raw credentials —
  * only whether each is present, the active provider, and (for Antigravity) the
  * catalogue of models the signed-in account can call.
+ *
+ * Read-only: all config lives in `.env` (or bound secrets on Workers) and is
+ * never written back from the app. Model selection at runtime is a per-request
+ * override, not persisted.
  */
 export const Route = createFileRoute("/api/status")({
   server: {
@@ -32,16 +31,6 @@ export const Route = createFileRoute("/api/status")({
         }
 
         return Response.json({ ...status, models });
-      },
-      // Update non-secret config (active provider + model). Persists to .env.
-      POST: async ({ request }) => {
-        const body = (await request.json()) as {
-          authType?: AuthType;
-          modelId?: string;
-        };
-        if (body.authType) await persistEnv("OKAYU_AUTH_TYPE", body.authType);
-        if (body.modelId) await persistEnv("OKAYU_MODEL_ID", body.modelId);
-        return Response.json(toStatus(await loadCredentials()));
       },
     },
   },

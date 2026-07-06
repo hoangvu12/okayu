@@ -74,9 +74,6 @@ node scripts/build-glossary.mjs in.srt glossary.md Vietnamese ja
 
 # Translate a whole file (optionally with the glossary; OKAYU_MODEL overrides model)
 node scripts/run-translate.mjs in.srt out.srt Vietnamese ja glossary.md
-
-# One-time Antigravity login → writes OKAYU_REFRESH_TOKEN to .env
-node scripts/antigravity-login.mjs
 ```
 
 ## Test the parsers

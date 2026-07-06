@@ -91,29 +91,6 @@ export async function loadCredentials(): Promise<Credentials> {
 }
 
 /**
- * Upserts a key in `.env` and mirrors it into process.env so it takes effect
- * immediately without a restart. Used by the status route to persist the active
- * provider and model id chosen in the UI.
- */
-export async function persistEnv(key: string, value: string): Promise<void> {
-  let text = "";
-  try {
-    text = await fs.readFile(ENV_PATH, "utf8");
-  } catch {
-    text = "";
-  }
-  const line = `${key}=${value}`;
-  const re = new RegExp(`^${key}=.*$`, "m");
-  if (re.test(text)) {
-    text = text.replace(re, line);
-  } else {
-    text = text.trimEnd() + (text.trim() ? "\n" : "") + line + "\n";
-  }
-  await fs.writeFile(ENV_PATH, text, "utf8");
-  process.env[key] = value;
-}
-
-/**
  * The Antigravity installed-app OAuth client (id + secret). Not a per-user
  * secret — it's the desktop app's own client, required so refresh tokens minted
  * for Antigravity validate. Kept in `.env` (not source) so the public repo
