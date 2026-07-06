@@ -1,0 +1,8 @@
+{
+  "name": "okayu",
+  "routes": [{ "pattern": "okayu.nguyenvu.dev", "custom_domain": true }],
+  "vars": {
+    "OKAYU_AUTH_TYPE": "antigravity",
+    "OKAYU_MODEL_ID": "gemini-2.5-flash"
+  }
+}

@@ -64,6 +64,28 @@ cp .env.example .env   # paste your refresh token / key
 npm run dev            # http://localhost:3000
 ```
 
+## Deploy (Cloudflare Workers)
+
+Builds with Nitro's `cloudflare_module` preset. Config lives in `wrangler.jsonc`
+(name, custom domain, non-secret vars); the root config is merged into the
+generated `.output/server/wrangler.json` at build.
+
+```bash
+npm run deploy            # build:cf + wrangler deploy
+```
+
+Secrets are **not** in the repo — set them once on the Worker (they land in
+`process.env`, same as local `.env`):
+
+```bash
+wrangler secret put OKAYU_REFRESH_TOKEN --name okayu
+wrangler secret put OKAYU_ANTIGRAVITY_CLIENT_ID --name okayu
+wrangler secret put OKAYU_ANTIGRAVITY_CLIENT_SECRET --name okayu
+```
+
+Note: the free-Gemini path runs on *your* refresh token, so a public deployment
+translates through your Antigravity quota.
+
 ## CLI (optional)
 
 Mirrors the app for scripted/batch use:

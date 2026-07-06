@@ -9,7 +9,9 @@
     "start": "node .output/server/index.mjs",
     "serve": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "prettier --check ."
+    "lint": "prettier --check .",
+    "build:cf": "cross-env NITRO_PRESET=cloudflare_module vite build",
+    "deploy": "npm run build:cf && wrangler --cwd .output/ deploy"
   },
   "dependencies": {
     "@ai-sdk/google": "^2.0.44",
@@ -44,9 +46,11 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.4",
+    "cross-env": "^10.1.0",
     "prettier": "^3.4.2",
     "tw-animate-css": "^1.4.0",
     "typescript": "^5.7.2",
-    "vite": "^7.1.7"
+    "vite": "^7.1.7",
+    "wrangler": "^4.107.0"
   }
 }
