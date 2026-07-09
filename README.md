@@ -58,6 +58,34 @@ Set `OKAYU_AUTH_TYPE` in `.env`:
 
 See `.env.example`.
 
+## OpenAI-compatible gateway (`/api/v1`)
+
+Okayu also re-exposes its configured provider behind the standard OpenAI
+`chat/completions` shape, so any OpenAI client can borrow whatever backend okayu
+is set up with — including the **free Antigravity Gemini** path — by pointing its
+base URL at `<okayu>/api/v1`.
+
+- `POST /api/v1/chat/completions` — standard request/response, streaming and
+  non-streaming (`stream: true` emits `chat.completion.chunk` SSE). The client's
+  `messages` go straight to the model; the reply comes back in OpenAI format.
+- `GET /api/v1/models` — lists the callable models (the Antigravity account's
+  catalogue when signed in, else the configured model), plus an `okayu` alias.
+- The `model` field is honored as a per-request override; send `"okayu"` (or
+  `"default"` / `"auto"`) to fall back to the server's `OKAYU_MODEL_ID`.
+- **Auth** — the underlying provider secret never leaves the server. Set
+  `OKAYU_API_KEY` in `.env` to require callers to present it as
+  `Authorization: Bearer <key>` (recommended for a public deploy, so you don't
+  hand your Antigravity quota to the internet); leave it unset to keep the
+  gateway open.
+
+Quick check with curl:
+
+```bash
+curl http://localhost:3000/api/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"okayu","messages":[{"role":"user","content":"Translate to Vietnamese: Hello"}]}'
+```
+
 ## Jimaku search (optional)
 
 Set `OKAYU_JIMAKU_API_KEY` (from [jimaku.cc](https://jimaku.cc), account required)

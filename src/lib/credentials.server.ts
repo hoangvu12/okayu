@@ -23,6 +23,7 @@ import type { AuthType } from "./ai.server";
  *   OKAYU_OPENAI_BASE_URL          OpenAI-compatible base URL
  *   OKAYU_OPENAI_API_KEY           OpenAI-compatible key (optional for local servers)
  *   OKAYU_JIMAKU_API_KEY           jimaku.cc API key (optional; enables in-app search)
+ *   OKAYU_API_KEY                  gateway access key (optional; guards /api/v1/*)
  */
 
 export interface Credentials {
@@ -105,9 +106,25 @@ export async function getJimakuApiKey(): Promise<string> {
   const file = await readEnvFile();
   const key = process.env.OKAYU_JIMAKU_API_KEY ?? file.OKAYU_JIMAKU_API_KEY;
   if (!key) {
-    throw new Error("jimaku search is not configured (set OKAYU_JIMAKU_API_KEY).");
+    throw new Error(
+      "jimaku search is not configured (set OKAYU_JIMAKU_API_KEY).",
+    );
   }
   return key;
+}
+
+/**
+ * The gateway access key that guards the OpenAI-compatible `/api/v1/*` routes,
+ * or `undefined` when none is configured. It is NOT a provider credential — it's
+ * a shared secret an external client must present as
+ * `Authorization: Bearer <key>` so a public deployment doesn't hand okayu's
+ * provider quota to anyone who finds the URL. When unset the gateway is open,
+ * matching the app's own `/api/translate` route.
+ */
+export async function getGatewayApiKey(): Promise<string | undefined> {
+  const file = await readEnvFile();
+  const key = process.env.OKAYU_API_KEY ?? file.OKAYU_API_KEY;
+  return key && key.trim() ? key.trim() : undefined;
 }
 
 /**
@@ -149,8 +166,7 @@ export function toStatus(c: Credentials): CredentialsStatus {
  */
 export function requireCredential(c: Credentials): string {
   if (c.authType === "antigravity") {
-    if (!c.refreshToken)
-      throw new Error("Set OKAYU_REFRESH_TOKEN in .env.");
+    if (!c.refreshToken) throw new Error("Set OKAYU_REFRESH_TOKEN in .env.");
     return c.refreshToken;
   }
   if (c.authType === "openai-compatible") {
