@@ -4,7 +4,7 @@ Lean, batch subtitle translator for `.srt` / `.vtt` / `.ass`. Built on TanStack
 Start + AI SDK + shadcn. A trimmed-down take on
 [subtitle-translator](https://github.com/rockbenben/subtitle-translator): no
 multi-tool site scaffolding, no i18n UI, no 24-provider matrix — just drop files,
-(optionally review a glossary), translate, download.
+translate, download.
 
 ## How it works
 
@@ -16,7 +16,7 @@ multi-tool site scaffolding, no i18n UI, no 24-provider matrix — just drop fil
   ID-keyed mapping so a split/merge/miscount can never shift lines onto the wrong
   timecodes.
 - **No constrained decoding** — following BAML's Schema-Aligned Parsing idea, the
-  model emits JSON *freely* (better fluency on creative dialogue) and the output
+  model emits JSON _freely_ (better fluency on creative dialogue) and the output
   is repaired + coerced with [yomi](https://github.com/hoangvu12/yomi), instead
   of forcing JSON-mode / `responseSchema` token-by-token.
 - **Secrets stay on the server** — all credentials live in `.env`, never in the
@@ -26,12 +26,14 @@ multi-tool site scaffolding, no i18n UI, no 24-provider matrix — just drop fil
 
 Languages like Vietnamese force a relationship-specific choice of "I"/"you" that
 the source (often Japanese) leaves implicit — so a 20-line batch can't stay
-consistent with the rest of the file on its own. Optionally build a **cast +
-pronoun style guide** from the whole subtitle first: a one-pass pre-read produces
-a short, **editable** sheet (who addresses whom as what, how each character
-refers to themselves, how speaker-name tags are romanized). Review/tweak it, and
-it's injected into every batch so the same relationship always renders the same
-way.
+consistent with the rest of the file on its own. So every file is translated in
+two passes automatically: a one-pass pre-read of the whole subtitle first builds
+a **cast + pronoun style guide** (who addresses whom as what, how each character
+refers to themselves, how speaker-name tags are romanized), which is then
+injected into every batch so the same relationship always renders the same way.
+It's built per file and cached per target language, so it only rebuilds when you
+retranslate into a different language. (The CLI in `scripts/` still exposes the
+glossary as a reviewable, hand-editable step — see below.)
 
 ## Quality presets (Antigravity)
 
@@ -94,7 +96,7 @@ wrangler secret put OKAYU_ANTIGRAVITY_CLIENT_SECRET --name okayu
 wrangler secret put OKAYU_JIMAKU_API_KEY --name okayu   # optional: jimaku search
 ```
 
-Note: the free-Gemini path runs on *your* refresh token, so a public deployment
+Note: the free-Gemini path runs on _your_ refresh token, so a public deployment
 translates through your Antigravity quota.
 
 ## CLI (optional)

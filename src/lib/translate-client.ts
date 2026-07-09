@@ -11,11 +11,19 @@ import {
  * dialogue text are sent to /api/translate, which does the AI call server-side.
  */
 
+/** Which stage of translateSubtitle is running, for progress display. */
+export type TranslatePhase = "glossary" | "translate";
+
 export interface TranslateOptions {
   sourceLang: string;
   targetLang: string;
   bilingual: BilingualMode;
-  /** Optional cast/pronoun style guide sent with every batch for consistency. */
+  /**
+   * Explicit cast/pronoun style guide to use verbatim. When omitted, one is
+   * built automatically from the file's own dialogue before translating (see
+   * translateSubtitle) — pass this only to override that with a cached or
+   * hand-edited guide.
+   */
   glossary?: string;
   /** Optional per-request model override (else the server-configured model). */
   modelId?: string;
@@ -28,34 +36,24 @@ export interface TranslateOptions {
   chunkSize?: number; // cues per request
   concurrency?: number; // parallel requests
   retries?: number;
+  onPhase?: (phase: TranslatePhase) => void;
   onProgress?: (done: number, total: number) => void;
   signal?: AbortSignal;
 }
 
 /**
- * Build a cast/pronoun style guide from one or more subtitle files. Parsing
- * happens here (browser); only the dialogue lines go to /api/glossary. The
- * returned markdown is meant to be shown to the user to review/edit before it
- * is passed back into translation.
+ * Build a cast/pronoun style guide from raw cue lines via /api/glossary. The
+ * whole file's dialogue goes in one request so the model sees every character
+ * at once; the returned markdown is injected into every translate batch so the
+ * same relationship always resolves to the same pronoun.
  */
-export async function buildGlossary(
-  inputs: { name: string; content: string }[],
+async function requestGlossary(
+  cues: string[],
   sourceLang: string,
   targetLang: string,
-  modelId?: string,
+  modelId: string | undefined,
   signal?: AbortSignal,
 ): Promise<string> {
-  const cues: string[] = [];
-  for (const f of inputs) {
-    try {
-      cues.push(...parseSubtitle(f.name, f.content).cues);
-    } catch {
-      // Skip anything unparseable; the rest still yields a usable guide.
-    }
-  }
-  if (cues.length === 0) {
-    throw new Error("No dialogue found to build a glossary from.");
-  }
   const res = await fetch("/api/glossary", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -76,6 +74,8 @@ export interface TranslateResult {
   format: SubtitleFormat;
   output: string; // rebuilt subtitle file
   cueCount: number;
+  /** The style guide actually applied (auto-built or the override), if any. */
+  glossary?: string;
 }
 
 async function translateChunk(
@@ -140,6 +140,7 @@ export async function translateSubtitle(
     chunkSize = 20,
     concurrency = 5,
     retries = 2,
+    onPhase,
     onProgress,
     signal,
   } = opts;
@@ -152,6 +153,32 @@ export async function translateSubtitle(
       cueCount: 0,
     };
   }
+
+  // Build a per-file style guide up front (unless the caller supplied one), so
+  // every chunk translates against the same cast/pronoun sheet. Done once over
+  // the whole file — a 20-line chunk can't stay consistent with the rest on its
+  // own. A failed build is non-fatal: we translate without a guide rather than
+  // failing the file.
+  let styleGuide = glossary?.trim() || undefined;
+  if (!styleGuide) {
+    onPhase?.("glossary");
+    try {
+      styleGuide =
+        (
+          await requestGlossary(
+            doc.cues,
+            sourceLang,
+            targetLang,
+            modelId,
+            signal,
+          )
+        ).trim() || undefined;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      styleGuide = undefined;
+    }
+  }
+  onPhase?.("translate");
 
   // Split cue indices into contiguous chunks.
   const chunks: { start: number; lines: string[] }[] = [];
@@ -178,7 +205,7 @@ export async function translateSubtitle(
           sourceLang,
           targetLang,
           context,
-          glossary,
+          styleGuide,
           modelId,
           retries,
           signal,
@@ -196,5 +223,6 @@ export async function translateSubtitle(
     format: doc.format,
     output: doc.rebuild(translations, { bilingual, assFont }),
     cueCount: total,
+    glossary: styleGuide,
   };
 }

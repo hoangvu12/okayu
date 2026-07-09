@@ -22,7 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { LANGUAGES, langName, isLatinScript } from "../lib/languages";
-import { translateSubtitle, buildGlossary } from "../lib/translate-client";
+import { translateSubtitle } from "../lib/translate-client";
 import {
   searchJimaku,
   listJimakuFiles,
@@ -57,9 +57,15 @@ interface SubFile {
   content: string;
   status: FileStatus;
   progress: number; // 0..1
+  /** Which stage a translating file is in, for the queue's progress row. */
+  phase?: "glossary" | "translate";
   output?: string;
   /** Language code the current `output` was produced for. */
   outputLang?: string;
+  /** Auto-built style guide, cached so a same-language retry skips the rebuild. */
+  glossary?: string;
+  /** Target language `glossary` was built for; a language change invalidates it. */
+  glossaryLang?: string;
   /** Where the file came from, for the queue's meta line. */
   origin: "upload" | "jimaku";
   error?: string;
@@ -92,10 +98,6 @@ function Home() {
   const [bilingual, setBilingual] = useState<BilingualMode>("none");
   const [assFont, setAssFont] = useState("Arial");
   const [quality, setQuality] = useState<Quality>("fast");
-  const [glossary, setGlossary] = useState("");
-  const [glossaryOpen, setGlossaryOpen] = useState(false);
-  const [buildingGlossary, setBuildingGlossary] = useState(false);
-  const [glossaryError, setGlossaryError] = useState<string>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [batch, setBatch] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -172,30 +174,21 @@ function Home() {
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   }
 
-  async function buildGlossaryFromFiles() {
-    if (buildingGlossary || !configured || files.length === 0) return;
-    setBuildingGlossary(true);
-    setGlossaryError(undefined);
-    try {
-      const text = await buildGlossary(
-        files.map((f) => ({ name: f.name, content: f.content })),
-        sourceLang,
-        langName(targetLang),
-        modelOverride,
-      );
-      setGlossary(text);
-    } catch (e) {
-      setGlossaryError((e as Error).message);
-    } finally {
-      setBuildingGlossary(false);
-    }
-  }
-
-  // Translate a single file with the current settings. Records which language
-  // the output is in (outputLang) so we can tell later whether it's stale.
+  // Translate a single file with the current settings. A per-file cast/pronoun
+  // style guide is built automatically first (translateSubtitle), then reused
+  // for every batch. Records which language the output is in (outputLang) so we
+  // can tell later whether it's stale.
   async function translateOne(f: SubFile) {
     const lang = targetLang;
-    update(f.id, { status: "translating", progress: 0, error: undefined });
+    // Reuse a style guide already built for this target language; a language
+    // change invalidates it (pronouns depend on the target) and forces a rebuild.
+    const cached = f.glossaryLang === lang ? f.glossary : undefined;
+    update(f.id, {
+      status: "translating",
+      progress: 0,
+      phase: cached ? "translate" : "glossary",
+      error: undefined,
+    });
     try {
       // Only remap fonts for ASS/SSA into a Latin-script language; that's the
       // case where the original CJK styling fonts can't draw the translation.
@@ -206,21 +199,29 @@ function Home() {
         sourceLang,
         targetLang: langName(lang),
         bilingual,
-        glossary: glossary.trim() || undefined,
+        glossary: cached,
         modelId: modelOverride,
         assFont: fontFix,
+        onPhase: (phase) => update(f.id, { phase }),
         onProgress: (done, total) =>
           update(f.id, { progress: total ? done / total : 1 }),
       });
       update(f.id, {
         status: "done",
         progress: 1,
+        phase: undefined,
         output: result.output,
         outputLang: lang,
+        glossary: result.glossary,
+        glossaryLang: result.glossary ? lang : undefined,
         error: undefined,
       });
     } catch (e) {
-      update(f.id, { status: "error", error: (e as Error).message });
+      update(f.id, {
+        status: "error",
+        phase: undefined,
+        error: (e as Error).message,
+      });
     }
   }
 
@@ -501,74 +502,6 @@ function Home() {
         </section>
       )}
 
-      {/* Consistency glossary: optional, tucked into a disclosure. */}
-      {files.length > 0 && (
-        <section className="mb-8">
-          <button
-            onClick={() => setGlossaryOpen((v) => !v)}
-            className="flex w-full items-center gap-2 text-left text-sm"
-          >
-            <ChevronRight
-              className={cn(
-                "size-4 text-muted-foreground transition-transform",
-                glossaryOpen && "rotate-90",
-              )}
-            />
-            <span className="font-medium">Consistency glossary</span>
-            <span className="text-xs text-muted-foreground">
-              optional{glossary ? " · set" : ""}
-            </span>
-          </button>
-
-          {glossaryOpen && (
-            <div className="mt-3 pl-6">
-              <div className="flex items-start justify-between gap-3">
-                <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Pin character names and pronouns so they stay consistent
-                  across every file. Review and edit before translating.
-                </p>
-                <button
-                  onClick={buildGlossaryFromFiles}
-                  disabled={buildingGlossary || !configured}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:border-muted-foreground hover:bg-card disabled:opacity-50"
-                  title={configured ? undefined : "Configure a provider first"}
-                >
-                  {buildingGlossary ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="size-3.5" />
-                  )}
-                  {glossary ? "Rebuild" : "Build glossary"}
-                </button>
-              </div>
-
-              {glossaryError && (
-                <p className="mt-2 text-xs text-destructive">{glossaryError}</p>
-              )}
-
-              {(glossary || buildingGlossary) && (
-                <textarea
-                  value={glossary}
-                  onChange={(e) => setGlossary(e.target.value)}
-                  placeholder={
-                    buildingGlossary ? "Building style guide…" : undefined
-                  }
-                  spellCheck={false}
-                  rows={10}
-                  className="okayu-input mt-3 resize-y p-3 font-mono text-xs leading-relaxed"
-                />
-              )}
-
-              {glossary && !buildingGlossary && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Sent with every batch. Edit freely; fixes apply everywhere.
-                </p>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Action bar: the primary loop lives here and never dead-ends. */}
       {files.length > 0 && (
         <div className="sticky bottom-0 -mx-5 border-t border-border bg-background/95 px-5 py-4 backdrop-blur-sm">
@@ -757,11 +690,27 @@ function QueueItem({
         </p>
 
         {f.status === "translating" ? (
-          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-secondary">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-              style={{ width: `${Math.max(4, Math.round(f.progress * 100))}%` }}
-            />
+          <div className="mt-1.5">
+            {f.phase === "glossary" && (
+              <p className="mb-1 text-xs text-muted-foreground">
+                Analyzing cast &amp; pronouns…
+              </p>
+            )}
+            <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className={cn(
+                  "h-full rounded-full bg-primary",
+                  f.phase === "glossary"
+                    ? "w-1/3 animate-pulse"
+                    : "transition-[width] duration-300 ease-out",
+                )}
+                style={
+                  f.phase === "glossary"
+                    ? undefined
+                    : { width: `${Math.max(4, Math.round(f.progress * 100))}%` }
+                }
+              />
+            </div>
           </div>
         ) : f.status === "error" ? (
           <p
