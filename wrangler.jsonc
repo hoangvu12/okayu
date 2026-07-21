@@ -1,5 +1,9 @@
 {
   "name": "okayu",
+  // Pinned explicitly: the build otherwise defaults this to the local build date,
+  // which Cloudflare rejects ("Can't set compatibility date in the future")
+  // whenever local time is already past UTC midnight. Bump deliberately.
+  "compatibility_date": "2026-07-21",
   "routes": [{ "pattern": "okayu.nguyenvu.dev", "custom_domain": true }],
   "vars": {
     "OKAYU_AUTH_TYPE": "antigravity",

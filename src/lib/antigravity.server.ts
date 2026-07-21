@@ -23,7 +23,15 @@ export const ANTIGRAVITY_SCOPES = [
   "openid",
 ];
 
-const CODE_ASSIST_BASE = "https://cloudcode-pa.googleapis.com/v1internal";
+// Code Assist host. Overridable via OKAYU_CODE_ASSIST_HOST for testing against
+// Google's staging host (`https://daily-cloudcode-pa.googleapis.com`), which
+// carries models before they finish rolling out to prod — currently the whole
+// Gemini 3.6 Flash line. Staging is a daily build: fine for evaluation, not for
+// production traffic. Defaults to prod when unset.
+const CODE_ASSIST_HOST =
+  (typeof process !== "undefined" ? process.env?.OKAYU_CODE_ASSIST_HOST : "") ||
+  "https://cloudcode-pa.googleapis.com";
+const CODE_ASSIST_BASE = `${CODE_ASSIST_HOST}/v1internal`;
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 const ANTIGRAVITY_HEADERS: Record<string, string> = {
@@ -124,6 +132,15 @@ export interface AntigravityModelInfo {
   id: string;
   name: string;
   description: string;
+  /**
+   * Fraction of this model's quota still available (1 = untouched, 0 = spent).
+   * Code Assist drops the field once a model's quota is exhausted, so
+   * `undefined` means "unknown or spent", never "full".
+   */
+  remainingFraction?: number;
+  /** ISO-8601 instant at which this model's quota refills. */
+  quotaResetTime?: string;
+  supportsThinking?: boolean;
 }
 
 interface FetchAvailableModelsResponse {
@@ -132,7 +149,7 @@ interface FetchAvailableModelsResponse {
     {
       displayName?: string;
       supportsThinking?: boolean;
-      quotaInfo?: { remainingFraction?: number };
+      quotaInfo?: { remainingFraction?: number; resetTime?: string };
       isInternal?: boolean;
     }
   >;
@@ -150,6 +167,9 @@ export async function fetchAntigravityModels(
   refreshToken: string,
 ): Promise<AntigravityModelInfo[]> {
   const accessToken = await getAccessToken(refreshToken);
+  // Keep the body empty. Passing `{project}` here also returns quota, but swaps
+  // the response shape: it drops `displayName` and starts populating `isInternal`
+  // (absent otherwise), which would silently change what the filter below hides.
   const res = await fetch(`${CODE_ASSIST_BASE}:fetchAvailableModels`, {
     method: "POST",
     headers: {
@@ -177,6 +197,9 @@ export async function fetchAntigravityModels(
       id,
       name: NAME_OVERRIDES[id] ?? prettifyModelId(id),
       description: "",
+      remainingFraction: info.quotaInfo?.remainingFraction,
+      quotaResetTime: info.quotaInfo?.resetTime,
+      supportsThinking: info.supportsThinking,
     });
   }
 

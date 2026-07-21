@@ -18,11 +18,23 @@ export const Route = createFileRoute("/api/status")({
         const creds = await loadCredentials();
         const status = toStatus(creds);
 
-        let models: { id: string; name: string }[] = [];
+        let models: {
+          id: string;
+          name: string;
+          remainingFraction?: number;
+          quotaResetTime?: string;
+          supportsThinking?: boolean;
+        }[] = [];
         if (creds.authType === "antigravity" && creds.refreshToken) {
           try {
             models = (await fetchAntigravityModels(creds.refreshToken)).map(
-              (m) => ({ id: m.id, name: m.name }),
+              (m) => ({
+                id: m.id,
+                name: m.name,
+                remainingFraction: m.remainingFraction,
+                quotaResetTime: m.quotaResetTime,
+                supportsThinking: m.supportsThinking,
+              }),
             );
           } catch {
             // Non-fatal: the UI still works, just without a model list.
