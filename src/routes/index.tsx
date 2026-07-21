@@ -78,12 +78,12 @@ const ACCEPT = ".srt,.vtt,.ass,.ssa";
 // default. Comparison lives in the project notes.
 type Quality = "fast" | "best";
 const QUALITY_MODEL: Record<Quality, string> = {
-  fast: "gemini-2.5-flash",
-  best: "gemini-3.1-pro-low",
+  fast: "gemini-3.5-flash-low",
+  best: "gemini-pro-agent",
 };
 const QUALITY_HINT: Record<Quality, string> = {
-  fast: "gemini-2.5-flash · fast",
-  best: "gemini-3.1-pro-low · ~10× slower, more faithful",
+  fast: "gemini-3.5-flash-low · fast",
+  best: "gemini-pro-agent · Gemini 3 Pro, slower & more faithful",
 };
 
 function Home() {

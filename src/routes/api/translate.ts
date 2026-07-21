@@ -25,6 +25,44 @@ import {
  * you accept; the ID-keyed mapping below absorbs any leftover slop.
  */
 
+// Every model we benchmarked drops the literal `\N` line-break marker on a
+// meaningful fraction of two-line cues (worst ~8%, best ~1%), collapsing a
+// wrapped subtitle into one overlong line. We can't recover the model's intended
+// break point, but we can stop the overlong line: if the source was wrapped and
+// the translation came back flat, re-wrap it near the midpoint at a word
+// boundary. Conservative — only fires when the target has NO break at all, so a
+// model that kept even one break is left untouched.
+function restoreLineBreaks(source: string, target: string): string {
+  const wanted = (source.match(/\\N/g) ?? []).length;
+  if (wanted === 0 || /\\N/.test(target)) return target;
+
+  // Split into `wanted + 1` roughly equal parts at spaces. Greedy: place each
+  // break at the space nearest the next even division of the remaining text.
+  const parts = wanted + 1;
+  const words = target.split(/(\s+)/); // keep separators so we can rejoin exactly
+  const total = target.length;
+  const out: string[] = [];
+  let buf = "";
+  let placed = 0;
+  let consumed = 0;
+  for (let i = 0; i < words.length; i++) {
+    buf += words[i]!;
+    consumed += words[i]!.length;
+    const nextIsSpace = i + 1 < words.length && /^\s+$/.test(words[i + 1]!);
+    // Target boundary for the next break, as a fraction of total length.
+    const boundary = (total * (placed + 1)) / parts;
+    if (nextIsSpace && placed < wanted && consumed >= boundary) {
+      out.push(buf.trimEnd());
+      buf = "";
+      placed++;
+      i++; // skip the separator we're replacing with the break
+    }
+  }
+  if (buf.trim()) out.push(buf.trim());
+  // If we couldn't place any break (e.g. no spaces), leave the text unchanged.
+  return out.length > 1 ? out.join("\\N") : target;
+}
+
 const BodySchema = z.object({
   lines: z.array(z.string()).min(1),
   sourceLang: z.string().default("auto"),
@@ -149,9 +187,11 @@ export const Route = createFileRoute("/api/translate")({
             if (!byId.has(t.id)) byId.set(t.id, []);
             byId.get(t.id)!.push(t.text);
           }
-          const translations = lines.map(
-            (orig, i) => byId.get(i)?.join(" ") ?? orig,
-          );
+          const translations = lines.map((orig, i) => {
+            const translated = byId.get(i)?.join(" ");
+            if (translated == null) return orig; // missing id → keep original
+            return restoreLineBreaks(orig, translated);
+          });
 
           return Response.json({ translations });
         } catch (e) {
